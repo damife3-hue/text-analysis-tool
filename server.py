@@ -43,6 +43,20 @@ def analyzeTextHandler():
     analysis = analyzeText(data["text"])
     return analysis
 
+@app.route('/debug-yf/<ticker>', methods=["GET"])
+def debugYf(ticker):
+    import yfinance as yf
+    try:
+        t = yf.Ticker(ticker)
+        hist = t.history(period="5d")
+        info = t.info
+        return {
+            "history_rows": len(hist),
+            "info_keys": list(info.keys())[:10] if info else None,
+        }
+    except Exception as e:
+        return {"error_type": type(e).__name__, "message": str(e)}, 500
+
 # main driverfunction
 if __name__ == '__main__':
     # run() method of Flask class runs the application
