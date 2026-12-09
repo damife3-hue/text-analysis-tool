@@ -57,6 +57,27 @@ def debugYf(ticker):
     except Exception as e:
         return {"error_type": type(e).__name__, "message": str(e)}, 500
 
+@app.route('/debug-yf2/<ticker>', methods=["GET"])
+def debugYf2(ticker):
+    import yfinance as yf
+    t = yf.Ticker(ticker)
+    out = {}
+
+    def probe(name, fn):
+        try:
+            r = fn()
+            out[name] = f"ok: {len(r)} items" if hasattr(r, "__len__") else f"ok: {r}"
+        except Exception as e:
+            out[name] = f"{type(e).__name__}: {str(e)[:150]}"
+
+    probe("info", lambda: t.info)
+    probe("fast_info", lambda: dict(t.fast_info))
+    probe("history", lambda: t.history(period="1mo"))
+    probe("financials", lambda: t.financials)
+    probe("balance_sheet", lambda: t.balance_sheet)
+    probe("news", lambda: t.news)
+    return out
+
 # main driverfunction
 if __name__ == '__main__':
     # run() method of Flask class runs the application
