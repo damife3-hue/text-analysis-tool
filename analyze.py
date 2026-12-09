@@ -13,6 +13,7 @@ nltk.download('wordnet')
 nltk.download('averaged_perceptron_tagger_eng')
 nltk.download('vader_lexicon')
 nltk.download('punkt')
+nltk.download('punkt_tab')
 wordLemmatizer = WordNetLemmatizer()
 stopWords = set(stopwords.words('english'))
 sentimentAnalyzer = SentimentIntensityAnalyzer()
@@ -139,6 +140,9 @@ def analyzeText(textToAnalyze):
     # Get Word Analytics
     wordsPosTagged = nltk.pos_tag(articleWords)
     articleWordsCleansed = cleanseWordList(wordsPosTagged)
+
+    if not articleWordsCleansed:
+        return empty.copy()
 
     # Generate word cloud
     separator = " "
