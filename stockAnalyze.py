@@ -7,14 +7,30 @@ import warnings
 warnings.filterwarnings('ignore')
 import analyze
 
-def extractBasicInfo(data):
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36'
+}
+
+def extractBasicInfo(company, tickerSymbol):
     keysToExtract = ['longName','website','sector','fullTimeEmployees', 'marketCap', 'totalRevenue','epsTrailingTwelveMonths']
-    basicInfo ={}
-    for key in keysToExtract:
-        if key in data:
-            basicInfo[key] = data[key]
-        else:
-            basicInfo[key] = ''
+    try:
+        data = company.info or {}
+    except Exception:
+        data = {}
+    basicInfo = {key: data.get(key, '') for key in keysToExtract}
+
+    if not basicInfo['longName']:
+        basicInfo['longName'] = tickerSymbol.upper()
+    if not basicInfo['marketCap']:
+        try:
+            basicInfo['marketCap'] = company.fast_info['market_cap']
+        except Exception:
+            pass
+    if not basicInfo['totalRevenue']:
+        try:
+            basicInfo['totalRevenue'] = float(company.financials.loc['Total Revenue'].iloc[0])
+        except Exception:
+            pass
     return basicInfo
 
 def getPriceHistory(company):
@@ -27,22 +43,24 @@ def getPriceHistory(company):
     }
 
 def getEarningDates(company):
-    earningDatesDf = company.earnings_dates
-    allDates = earningDatesDf.index.strftime('%Y-%m-%d').tolist()
+    try:
+        earningDatesDf = company.earnings_dates
+        allDates = earningDatesDf.index.strftime('%Y-%m-%d').tolist()
+    except Exception:
+        return []
     date_objects = [datetime.strptime(date, '%Y-%m-%d') for date in allDates]
     currentDate = datetime.now()
-    futureDates = [date.strftime('%Y-%m-%d') for date in date_objects if date > currentDate]
-    return futureDates
+    return [date.strftime('%Y-%m-%d') for date in date_objects if date > currentDate]
 
-def getCompanyNews(company):
-    newsList = yf.Search(company, news_count=10).news
+def getCompanyNews(tickerSymbol):
+    try:
+        newsList = yf.Search(tickerSymbol, news_count=10).news
+    except Exception:
+        return []
     allNewsArticles = []
     for newsDict in newsList:
-        newsDictToAdd = {
-            'title': newsDict['title'],
-            'link': newsDict['link']
-        }
-        allNewsArticles.append(newsDictToAdd)
+        if 'title' in newsDict and 'link' in newsDict:
+            allNewsArticles.append({'title': newsDict['title'], 'link': newsDict['link']})
     return allNewsArticles
 
 def extractnewsArticleTextFromHtml(soup):
@@ -52,46 +70,35 @@ def extractnewsArticleTextFromHtml(soup):
         allText += res.text
     return allText
 
-headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36'
-}
-
 def extractCompanyNewsArticles(newsArticles):
-    allArticlesText = '' 
+    allArticlesText = ''
     for newsArticle in newsArticles:
-        url = newsArticle['link']
-        page = requests.get(url, headers=headers)
-        soup = BeautifulSoup(page.text,'html.parser') 
-        if not soup.findAll('a', attrs={'aria-label': 'Continue Reading'}):
-            allArticlesText += extractnewsArticleTextFromHtml(soup)
+        try:
+            page = requests.get(newsArticle['link'], headers=headers, timeout=5)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            if not soup.findAll('a', attrs={'aria-label': 'Continue Reading'}):
+                allArticlesText += extractnewsArticleTextFromHtml(soup)
+        except Exception:
+            continue
     return allArticlesText
 
 def getCompanyStockInfo(tickerSymbol):
-    # Get data from Yahoo Finance API
     company = yf.Ticker(tickerSymbol)
 
-    # Get basic info on company
-    basicInfo = extractBasicInfo(company.info)
-
-    # Check if company exists, if not, trigger error
-    if not basicInfo["longName"]:
+    priceHistory = getPriceHistory(company)
+    if not priceHistory['price']:
         raise NameError("Could not find stock info, ticker may be delisted or does not exist.")
 
-
-    priceHistory = getPriceHistory(company)
+    basicInfo = extractBasicInfo(company, tickerSymbol)
     futureEarningDates = getEarningDates(company)
     newsArticles = getCompanyNews(tickerSymbol)
-    newsArticlesAllText = extractCompanyNewsArticles(newsArticles) 
-    newsTextAnalysis = analyze.analyzeText(newsArticlesAllText)
+    newsArticlesAllText = extractCompanyNewsArticles(newsArticles)
+    newsTextAnalysis = analyze.analyzeText(newsArticlesAllText) if newsArticlesAllText else None
 
-    finalStockAnalysis = {
-        "basicInfo" : basicInfo,
-        "priceHistory" : priceHistory,
-        "futureEarningsDates" : futureEarningDates,
-        "newsArticles" : newsArticles,
+    return {
+        "basicInfo": basicInfo,
+        "priceHistory": priceHistory,
+        "futureEarningsDates": futureEarningDates,
+        "newsArticles": newsArticles,
         "newsTextAnalysis": newsTextAnalysis
     }
-    return finalStockAnalysis
-    
-# companyStockAnalysis = getCompanyStockInfo('MSFT')
-# print(json.dumps(companyStockAnalysis, indent=4))
